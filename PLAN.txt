@@ -1,0 +1,70 @@
+Electron OCR App Plan
+
+Goal
+- Desktop app to drag-and-drop a PDF.
+- Preview PDF pages.
+- If text-based: extract text to .txt.
+- If scanned: OCR using existing arabic_pdf_ocr_enhanced.py.
+
+Architecture
+- Electron (main process): file I/O, text extraction, Python OCR call, IPC.
+- Renderer (UI): drag & drop, PDF preview (pdf.js), show text, save file.
+- Preload (secure bridge): expose limited IPC to renderer.
+- Python script: arabic_pdf_ocr_enhanced.py with CLI args (path in, text to stdout).
+
+Key Libraries
+- electron (desktop shell)
+- pdfjs-dist (renderer) for PDF preview
+- pdf-parse (main) to detect/extract text from text PDFs
+- electron-builder (packaging)
+
+Flow
+1) User drops a PDF.
+2) Renderer previews with pdf.js.
+3) Renderer sends file path to main via IPC to process.
+4) Main tries pdf-parse to extract text.
+   - If sufficient text -> return text result.
+   - Else -> spawn Python: arabic_pdf_ocr_enhanced.py <path> and capture stdout.
+5) Renderer displays result; user can save as .txt.
+
+Text vs Scanned Heuristic
+- Use pdf-parse text length and density (e.g., > 200 chars or > 20 non-space chars per page) to decide text-based.
+- Fallback to OCR on empty/short text.
+
+Security & Paths
+- contextIsolation: true, nodeIntegration: false.
+- Use preload to expose safe APIs.
+- Handle Windows paths with quotes and spawn without shell where possible.
+
+MVP Steps
+1) Scaffold Electron app (package.json, main, preload, renderer files).
+2) Implement drag-and-drop + preview first page.
+3) Implement IPC to process file.
+4) Add pdf-parse detection + extraction.
+5) Add Python OCR fallback (stdout); add CLI to Python script if needed.
+6) Show results and Save .txt.
+7) Basic error handling + logs.
+8) Package for Windows.
+
+CLI for Python Script (expected)
+- Usage: python arabic_pdf_ocr_enhanced.py --input <pdf_path> [--lang ara] [--stdout]
+- Output: Write OCR text to stdout if --stdout; else save to file.
+- Exit code: 0 on success; non-zero on error.
+
+Edge Cases
+- Password-protected PDFs -> show friendly error.
+- Very large PDFs -> process with progress indicator; allow cancel.
+- Mixed content per page -> use text where available, OCR per page if empty (phase 2).
+- Missing Python or Tesseract -> detect and prompt.
+
+Packaging
+- electron-builder config in package.json: win target nsis.
+- Include no extra binaries (Python remains system dependency for now).
+
+Next Actions
+- Create /app with Electron scaffold.
+- Install dependencies.
+- Implement renderer preview + IPC.
+- Add text extraction + OCR fallback.
+- Wire Save.
+- Test.

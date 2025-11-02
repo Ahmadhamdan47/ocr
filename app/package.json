@@ -1,0 +1,55 @@
+{
+  "name": "ocr-electron-app",
+  "version": "0.1.0",
+  "description": "Drag-and-drop PDF preview and text/OCR extraction using Electron and Python backend.",
+  "main": "main.js",
+  "type": "module",
+  "scripts": {
+    "dev": "electron .",
+    "start": "electron .",
+    "pack": "electron-builder --dir",
+    "dist": "electron-builder",
+    "prepare:tesseract": "powershell -ExecutionPolicy Bypass -File ..\\scripts\\prepare_vendor.ps1"
+  },
+  "build": {
+    "appId": "com.example.ocrapp",
+    "productName": "OCR Electron App",
+    "files": [
+      "**/*",
+      "!node_modules/.cache/**"
+    ],
+    "extraResources": [
+      { "from": "../arabic_pdf_ocr_enhanced.py", "to": "python/arabic_pdf_ocr_enhanced.py" },
+      {
+        "from": "../poppler-23.08.0/Library/bin",
+        "to": "poppler"
+      },
+      "../vendor/tesseract/**",
+      {
+        "from": "../vendor/installers",
+        "to": "installers",
+        "filter": ["**/*"]
+      }
+    ],
+    "win": {
+      "target": ["nsis"],
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": true,
+      "allowElevation": true,
+      "allowToChangeInstallationDirectory": true,
+      "include": "build/installer.nsh"
+    }
+  },
+  "devDependencies": {
+    "electron": "^31.0.0",
+    "electron-builder": "^24.13.3"
+  },
+  "dependencies": {
+    "pdf-parse": "^1.1.1",
+    "pdfjs-dist": "^4.6.82",
+    "docx": "^8.5.0"
+  }
+}

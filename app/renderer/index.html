@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OCR Electron App</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header>
+    <h1>PDF OCR (Arabic)</h1>
+  </header>
+  <main>
+    <section class="left">
+      <div id="drop-area" class="drop-area">
+        <p>Drag & drop a PDF here, or click to choose</p>
+        <input type="file" id="file-input" accept="application/pdf" hidden />
+      </div>
+      <div class="preview-controls">
+        <button id="prev-page">Prev</button>
+        <span id="page-info">Page 1 / 1</span>
+        <button id="next-page">Next</button>
+      </div>
+      <canvas id="pdf-canvas"></canvas>
+    </section>
+    <section class="right">
+      <div class="actions">
+        <label>Method
+          <select id="method-select">
+            <option value="auto" selected>Auto</option>
+            <option value="text">Convert (Text)</option>
+            <option value="ocr">OCR (Python)</option>
+          </select>
+        </label>
+        <button id="extract-btn" disabled>Extract</button>
+        <button id="save-btn" disabled>Save .txt</button>
+        <button id="save-docx-btn" disabled>Save .docx</button>
+      </div>
+      <div class="editor-toolbar">
+        <label>Font
+          <select id="font-family">
+            <option value="system-ui" selected>System UI</option>
+            <option value="Arial">Arial</option>
+            <option value="Tahoma">Tahoma</option>
+            <option value="Times New Roman">Times New Roman</option>
+            <option value="Scheherazade New">Scheherazade New</option>
+            <option value="Amiri">Amiri</option>
+          </select>
+        </label>
+        <label>Size
+          <select id="font-size">
+            <option value="14">14</option>
+            <option value="16" selected>16</option>
+            <option value="18">18</option>
+            <option value="20">20</option>
+            <option value="24">24</option>
+          </select>
+        </label>
+        <button id="btn-bold" title="Bold"><b>B</b></button>
+        <button id="btn-italic" title="Italic"><i>I</i></button>
+        <button id="btn-underline" title="Underline"><u>U</u></button>
+        <span class="sep"></span>
+        <button id="align-left" title="Align left">⟸</button>
+        <button id="align-center" title="Align center">≡</button>
+        <button id="align-right" title="Align right">⟹</button>
+        <span class="sep"></span>
+        <button id="dir-ltr" title="Left-to-right">LTR</button>
+        <button id="dir-rtl" title="Right-to-left">RTL</button>
+      </div>
+      <div id="editor" class="editor" contenteditable="true" spellcheck="false" aria-label="Extracted text editor"></div>
+      <div id="status" class="status"></div>
+    </section>
+  </main>
+
+  <script type="module" src="renderer.js"></script>
+</body>
+</html>
