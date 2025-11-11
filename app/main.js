@@ -90,7 +90,7 @@ function resolvePackagedPath(...segments) {
   return path.join(base, ...segments);
 }
 
-function runPythonOCR(pdfPath) {
+function runPythonOCR(inputPath) {
 return new Promise((resolve, reject) => {
     const baseRoot = resourcesRoot();
     // Python script path: packaged under resources/python/, dev under repo root
@@ -118,7 +118,7 @@ return new Promise((resolve, reject) => {
     const envTessdata = tessDataDir && fs.existsSync(tessDataDir) ? { TESSDATA_PREFIX: tessDataDir } : {};
     (async () => {
       const { cmd, shell } = await findPython();
-      const baseArgs = [scriptPath, '--input', pdfPath, ...popplerArg, ...tesseractArg];
+  const baseArgs = [scriptPath, '--input', inputPath, ...popplerArg, ...tesseractArg];
       // First try quiet mode for clean stdout capture
       let args = [...baseArgs, '--stdout'];
       let stdout = '';
@@ -170,6 +170,15 @@ return new Promise((resolve, reject) => {
 
 ipcMain.handle('process-pdf', async (_evt, pdfPath, mode = 'auto') => {
   try {
+    const ext = String(pdfPath || '').toLowerCase();
+    const isPdf = ext.endsWith('.pdf');
+
+    // For images, always OCR regardless of mode
+    if (!isPdf) {
+      const ocrText = await runPythonOCR(pdfPath);
+      return { kind: 'ocr', text: ocrText };
+    }
+
     if (mode === 'text') {
       const { text } = await extractTextWithPdfParse(pdfPath);
       return { kind: 'text', text };
@@ -208,8 +217,12 @@ ipcMain.handle('resolve-asset', async (_evt, relPath) => {
 
 ipcMain.handle('open-file', async () => {
   const { canceled, filePaths } = await dialog.showOpenDialog(mainWindow, {
-    title: 'Choose a PDF',
-    filters: [{ name: 'PDF Files', extensions: ['pdf'] }],
+    title: 'Choose a file (PDF or image)',
+    filters: [
+      { name: 'Supported', extensions: ['pdf', 'png', 'jpg', 'jpeg'] },
+      { name: 'PDF Files', extensions: ['pdf'] },
+      { name: 'Image Files', extensions: ['png', 'jpg', 'jpeg'] }
+    ],
     properties: ['openFile']
   });
   return { canceled, filePaths };

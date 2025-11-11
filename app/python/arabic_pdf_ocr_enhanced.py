@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """
-Enhanced Arabic PDF OCR Script with Post-Processing
-This script converts a PDF to images, extracts Arabic text using Tesseract OCR,
-and applies post-processing to clean up common OCR issues.
+Enhanced Arabic OCR Script with Post-Processing
+Supports both PDF (multi-page) and single image files (PNG/JPG/JPEG).
+For PDFs it converts pages to images via poppler. For images it OCRs directly.
+Applies post-processing to clean up common OCR issues in Arabic.
 """
 
 import os
@@ -164,103 +165,103 @@ def clean_arabic_text(text):
     
     return text
 
-def pdf_to_text(pdf_path, output_path=None, language='ara', poppler_path=None, quiet=False):
-    """
-    Convert PDF to text using OCR with specified language and post-processing.
-    
+def file_to_text(input_path, output_path=None, language='ara', poppler_path=None, quiet=False):
+    """OCR a PDF (multi-page) or single image file and return cleaned text.
+
     Args:
-        pdf_path (str): Path to the input PDF file
-        output_path (str): Path for the output text file (optional)
-        language (str): Tesseract language code (default: 'ara' for Arabic)
-        poppler_path (str): Path to Poppler binaries (optional)
+        input_path (str|Path): PDF or image file path.
+        output_path (str|None): Optional output file path for cleaned text.
+        language (str): Tesseract language code (default 'ara').
+        poppler_path (str|None): Poppler bin directory (only needed for PDFs).
+        quiet (bool): Suppress progress logs if True.
     """
-    pdf_path = Path(pdf_path)
-    
-    if not pdf_path.exists():
+    p = Path(input_path)
+    if not p.exists():
         if not quiet:
-            print(f"❌ PDF file not found: {pdf_path}")
-        return False, ""
-    
+            print(f"❌ File not found: {p}")
+        return False, ''
+
+    ext = p.suffix.lower()
+    is_pdf = ext == '.pdf'
     if output_path is None:
-        output_path = pdf_path.with_suffix('.txt')
-    
+        output_path = p.with_suffix('.txt')
+
     if not quiet:
-        print(f"📄 Processing PDF: {pdf_path}")
+        kind = 'PDF' if is_pdf else 'Image'
+        print(f"📄 Processing {kind}: {p}")
         print(f"💾 Output will be saved to: {output_path}")
-    
+
     try:
-        # Convert PDF to images
-        if not quiet:
-            print("🔄 Converting PDF to images...")
-        if poppler_path:
-            images = convert_from_path(str(pdf_path), dpi=300, poppler_path=poppler_path)
+        images = []
+        if is_pdf:
+            if not quiet:
+                print('🔄 Converting PDF to images...')
+            if poppler_path:
+                images = convert_from_path(str(p), dpi=300, poppler_path=poppler_path)
+            else:
+                images = convert_from_path(str(p), dpi=300)
+            if not quiet:
+                print(f"✓ Converted {len(images)} pages to images")
         else:
-            images = convert_from_path(str(pdf_path), dpi=300)
-        if not quiet:
-            print(f"✓ Converted {len(images)} pages to images")
-        
-        # Extract text from each page
+            # Single image
+            img = Image.open(str(p))
+            images = [img]
+
         all_text = []
-        
         for i, image in enumerate(images, 1):
             if not quiet:
-                print(f"🔍 Processing page {i}/{len(images)}...")
-            
-            # OCR configuration for better Arabic text recognition
+                total = len(images)
+                page_label = 'page' if is_pdf else 'image'
+                print(f"🔍 Processing {page_label} {i}/{total}...")
             custom_config = r'--oem 3 --psm 6 -l ' + language
-            
             try:
-                # Extract text from image
                 text = pytesseract.image_to_string(image, config=custom_config)
-                
                 if text.strip():
-                    # Clean the extracted text
-                    cleaned_text = clean_arabic_text(text)
-                    
-                    all_text.append(f"\n--- صفحة {i} ---\n")
-                    all_text.append(cleaned_text)
+                    cleaned = clean_arabic_text(text)
+                    if is_pdf:
+                        all_text.append(f"\n--- صفحة {i} ---\n")
+                    all_text.append(cleaned)
                     if not quiet:
-                        print(f"✓ Extracted and cleaned {len(cleaned_text.strip())} characters from page {i}")
+                        print(f"✓ Extracted and cleaned {len(cleaned.strip())} characters from {('page' if is_pdf else 'image')} {i}")
                 else:
                     if not quiet:
-                        print(f"⚠️ No text found on page {i}")
-                    
+                        print(f"⚠️ No text found on {('page' if is_pdf else 'image')} {i}")
             except Exception as e:
                 if not quiet:
-                    print(f"❌ Error processing page {i}: {e}")
+                    print(f"❌ Error processing {('page' if is_pdf else 'image')} {i}: {e}")
                 continue
-        
-        # Save extracted text
+
         if all_text:
-            # Apply final cleaning to the entire document
-            final_text = ''.join(all_text)
-            final_text = clean_arabic_text(final_text)
+            final_text = clean_arabic_text(''.join(all_text))
             if output_path:
-                with open(output_path, 'w', encoding='utf-8') as f:
-                    f.write(final_text)
+                try:
+                    with open(output_path, 'w', encoding='utf-8') as f:
+                        f.write(final_text)
+                except Exception as e:
+                    if not quiet:
+                        print(f"⚠️ Failed writing output file: {e}")
             if not quiet:
-                total_chars = len(final_text)
-                print(f"✅ OCR completed successfully!")
-                print(f"📊 Total characters extracted: {total_chars}")
-                print(f"🧹 Text cleaned and post-processed")
-                print(f"💾 Clean text saved to: {output_path}")
+                print('✅ OCR completed successfully!')
+                print(f"📊 Total characters extracted: {len(final_text)}")
+                print('🧹 Text cleaned and post-processed')
+                if output_path:
+                    print(f"💾 Clean text saved to: {output_path}")
             return True, final_text
         else:
             if not quiet:
-                print("❌ No text was extracted from the PDF")
-            return False, ""
-            
+                print('❌ No text was extracted from the file')
+            return False, ''
     except Exception as e:
         if not quiet:
-            print(f"❌ Error during PDF processing: {e}")
-        return False, ""
+            print(f"❌ Error during file processing: {e}")
+        return False, ''
 
 def main(argv=None):
     """
     Main function to run the enhanced OCR process.
     """
-    parser = argparse.ArgumentParser(description="Arabic PDF OCR with post-processing")
-    parser.add_argument('-i', '--input', dest='input_path', help='Path to input PDF file')
+    parser = argparse.ArgumentParser(description="Arabic OCR (PDF or image) with post-processing")
+    parser.add_argument('-i', '--input', dest='input_path', help='Path to input PDF or image file')
     parser.add_argument('-o', '--output', dest='output_path', default=None, help='Path to output text file (optional)')
     parser.add_argument('--stdout', action='store_true', help='Print extracted text to stdout (no extra logs)')
     parser.add_argument('--lang', default='ara', help='Tesseract language code (default: ara)')
@@ -285,22 +286,21 @@ def main(argv=None):
     if not check_arabic_language(quiet=quiet):
         return 1
 
-    # Determine input PDF
-    pdf_file = args.input_path or "source.pdf"
-    if not os.path.exists(pdf_file):
+    # Determine input file (PDF or image)
+    input_file = args.input_path or "source.pdf"
+    if not os.path.exists(input_file):
         if not quiet:
-            print(f"❌ PDF file '{pdf_file}' not found")
+            print(f"❌ File '{input_file}' not found")
         return 1
 
     # Output path default
     output_file = args.output_path
     if not output_file and not args.stdout:
-        # default only if not printing to stdout
-        base = os.path.splitext(pdf_file)[0]
+        base = os.path.splitext(input_file)[0]
         output_file = f"{base}_clean.txt"
 
     # Process
-    success, text = pdf_to_text(pdf_file, output_file, language=args.lang, poppler_path=poppler_path, quiet=quiet)
+    success, text = file_to_text(input_file, output_file, language=args.lang, poppler_path=poppler_path, quiet=quiet)
 
     if args.stdout:
         # Only the extracted text to stdout; logs already suppressed

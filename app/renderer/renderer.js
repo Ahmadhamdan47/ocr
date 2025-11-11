@@ -30,6 +30,20 @@ let currentPath = '';
 let currentPage = 1;
 let totalPages = 1;
 
+// Keep editor (extracted text box) top aligned with preview canvas top
+function syncEditorTop() {
+  if (!editor || !canvas) return;
+  // Reset before measuring to avoid compounding
+  editor.style.marginTop = '0px';
+  // Measure current positions
+  const canvasRect = canvas.getBoundingClientRect();
+  const editorRect = editor.getBoundingClientRect();
+  const delta = Math.max(0, Math.round(canvasRect.top - editorRect.top));
+  if (delta !== 0) {
+    editor.style.marginTop = `${delta}px`;
+  }
+}
+
 (async () => {
   // Load pdf.js dynamically from local node_modules using file:// URL
   const pdfModulePath = await window.api.resolveAsset('node_modules/pdfjs-dist/build/pdf.mjs');
@@ -51,12 +65,28 @@ function setPdfPath(p) {
 async function renderPage(num) {
   if (!currentPdf) return;
   const page = await currentPdf.getPage(num);
-  const viewport = page.getViewport({ scale: 1.25 });
-  canvas.width = viewport.width;
-  canvas.height = viewport.height;
-  const renderContext = { canvasContext: ctx, viewport };
+  
+  // Get canvas container size
+  const containerRect = canvas.getBoundingClientRect();
+  const containerWidth = containerRect.width;
+  const containerHeight = containerRect.height;
+  
+  // Calculate scale to fit page in container while maintaining aspect ratio
+  const viewport = page.getViewport({ scale: 1 });
+  const scaleX = containerWidth / viewport.width;
+  const scaleY = containerHeight / viewport.height;
+  const scale = Math.min(scaleX, scaleY);
+  
+  // Apply scale and set canvas dimensions
+  const scaledViewport = page.getViewport({ scale });
+  canvas.width = scaledViewport.width;
+  canvas.height = scaledViewport.height;
+  
+  const renderContext = { canvasContext: ctx, viewport: scaledViewport };
   await page.render(renderContext).promise;
   pageInfo.textContent = `Page ${currentPage} / ${totalPages}`;
+  // After rendering, recalc alignment
+  requestAnimationFrame(syncEditorTop);
 }
 
 async function loadPdf(filePath) {
@@ -71,6 +101,7 @@ async function loadPdf(filePath) {
     currentPage = 1;
     await renderPage(currentPage);
     clearStatus();
+    requestAnimationFrame(syncEditorTop);
   } catch (err) {
     setStatus(`Failed to load PDF preview: ${err?.message || err}`);
   }
@@ -80,12 +111,45 @@ async function handleFiles(files) {
   const file = files?.[0];
   if (!file) return;
   const filePath = file.path || file; // drag-and-drop gives path
-  if (!String(filePath).toLowerCase().endsWith('.pdf')) {
-    setStatus('Please drop a PDF file.');
+  const lower = String(filePath).toLowerCase();
+  const isPdf = lower.endsWith('.pdf');
+  const isImage = /(\.png|\.jpe?g)$/.test(lower);
+  if (!isPdf && !isImage) {
+    setStatus('Unsupported file. Please choose a PDF or PNG/JPG image.');
     return;
   }
   setPdfPath(filePath);
-  await loadPdf(filePath);
+  if (isPdf) {
+    await loadPdf(filePath);
+  } else {
+    // Render image directly on canvas
+    try {
+      setStatus('Loading image preview...');
+      const img = new Image();
+      img.onload = () => {
+        // Fit image into canvas while keeping aspect
+        const containerRect = canvas.getBoundingClientRect();
+        const scaleX = containerRect.width / img.width;
+        const scaleY = containerRect.height / img.height;
+        const scale = Math.min(scaleX, scaleY);
+        canvas.width = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        currentPdf = null; // reset PDF state
+        totalPages = 1;
+        currentPage = 1;
+        pageInfo.textContent = 'Image 1 / 1';
+        clearStatus();
+        requestAnimationFrame(syncEditorTop);
+      };
+      img.onerror = () => setStatus('Failed to load image preview.');
+      const fileUrl = filePath.startsWith('file://') ? filePath : 'file:///' + filePath.replace(/\\/g, '/');
+      img.src = fileUrl;
+    } catch (e) {
+      setStatus('Failed to load image: ' + (e?.message || e));
+    }
+  }
 }
 
 function setupDragDrop() {
@@ -115,8 +179,7 @@ function setupDragDrop() {
       const res = await window.api.openFile();
       if (!res?.canceled && res.filePaths?.length) {
         const p = res.filePaths[0];
-        setPdfPath(p);
-        await loadPdf(p);
+        await handleFiles([{ path: p }]);
       }
     } catch (e) {
       // Fallback to hidden input if dialog fails
@@ -163,13 +226,22 @@ nextBtn.addEventListener('click', async () => {
 
 extractBtn.addEventListener('click', async () => {
   if (!currentPath) return;
-  setStatus('Processing PDF (text detection / OCR fallback)...');
+  const lower = currentPath.toLowerCase();
+  const isPdf = lower.endsWith('.pdf');
+  setStatus(isPdf ? 'Processing PDF (text detection / OCR fallback)...' : 'Processing image (OCR)...');
   editor.innerHTML = '';
   extractBtn.disabled = true;
   saveBtn.disabled = true;
   saveDocxBtn.disabled = true;
   try {
-    const mode = methodSelect?.value || 'auto';
+    let mode = methodSelect?.value || 'auto';
+    if (!isPdf && mode === 'text') {
+      // Pure text mode only applies to PDFs; force OCR for images
+      mode = 'ocr';
+    }
+    if (!isPdf && mode === 'auto') {
+      mode = 'ocr';
+    }
     const res = await window.api.processPdf(currentPath, mode);
     if (res.kind === 'error') throw new Error(res.message);
     const label = res.kind === 'text' ? 'Extracted text' : 'OCR text';
@@ -192,14 +264,14 @@ extractBtn.addEventListener('click', async () => {
 });
 
 saveBtn.addEventListener('click', async () => {
-  const baseName = (currentPath.split(/\\|\//).pop() || 'extracted').replace(/\.pdf$/i, '') + '.txt';
+  const baseName = (currentPath.split(/\\|\//).pop() || 'extracted').replace(/\.(pdf|png|jpe?g)$/i, '') + '.txt';
   const plain = editor.innerText || '';
   const res = await window.api.saveText(baseName, plain);
   if (!res.canceled) setStatus(`Saved: ${res.filePath}`);
 });
 
 saveDocxBtn.addEventListener('click', async () => {
-  const base = (currentPath.split(/\\|\//).pop() || 'extracted').replace(/\.pdf$/i, '') + '.docx';
+  const base = (currentPath.split(/\\|\//).pop() || 'extracted').replace(/\.(pdf|png|jpe?g)$/i, '') + '.docx';
   const payload = {
     fileName: base,
     html: editor.innerHTML || '',
@@ -230,3 +302,7 @@ alignCenter.addEventListener('click', () => { editor.style.textAlign = 'center';
 alignRight.addEventListener('click', () => { editor.style.textAlign = 'right'; });
 dirLTR.addEventListener('click', () => { editor.style.direction = 'ltr'; });
 dirRTL.addEventListener('click', () => { editor.style.direction = 'rtl'; });
+
+// Initial alignment and on resize
+window.addEventListener('resize', () => requestAnimationFrame(syncEditorTop));
+window.addEventListener('load', () => requestAnimationFrame(syncEditorTop));
